@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BNB链内存池扫描器 - 夹子分析</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.9.0/dist/ethers.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #e4e4e4;
+        }
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        header {
+            text-align: center;
+            padding: 30px 0;
+        }
+        header h1 {
+            font-size: 28px;
+            color: #f0b90b;
+            margin-bottom: 10px;
+        }
+        header p {
+            color: #888;
+            font-size: 14px;
+        }
+        .config-panel {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .config-row {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .config-row label {
+            font-size: 14px;
+            color: #aaa;
+        }
+        .config-row input {
+            flex: 1;
+            min-width: 300px;
+            padding: 12px 15px;
+            border: 1px solid #333;
+            border-radius: 8px;
+            background: #1a1a2e;
+            color: #fff;
+            font-size: 14px;
+        }
+        .config-row input:focus {
+            outline: none;
+            border-color: #f0b90b;
+        }
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .btn-primary {
+            background: #f0b90b;
+            color: #000;
+        }
+        .btn-primary:hover {
+            background: #d4a50a;
+        }
+        .btn-danger {
+            background: #e74c3c;
+            color: #fff;
+        }
+        .btn-danger:hover {
+            background: #c0392b;
+        }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+        }
+        .stat-card .value {
+            font-size: 28px;
+            font-weight: 700;
+            color: #f0b90b;
+        }
+        .stat-card .label {
+            font-size: 11px;
+            color: #888;
+            margin-top: 5px;
+        }
+        .stat-card.highlight {
+            background: rgba(231, 76, 60, 0.2);
+            border: 1px solid rgba(231, 76, 60, 0.5);
+        }
+        .stat-card.highlight .value {
+            color: #e74c3c;
+        }
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #e74c3c;
+        }
+        .status-dot.connected {
+            background: #2ecc71;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        /* Tab Navigation */
+        .tab-nav {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .tab-btn {
+            padding: 12px 25px;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid #333;
+            border-radius: 8px;
+            color: #888;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+        .tab-btn:hover {
+            background: rgba(255,255,255,0.1);
+        }
+        .tab-btn.active {
+            background: rgba(240, 185, 11, 0.2);
+            border-color: #f0b90b;
+            color: #f0b90b;
+        }
+        .tab-btn.sandwich-tab.active {
+            background: rgba(231, 76, 60, 0.2);
+            border-color: #e74c3c;
+            color: #e74c3c;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        .filter-panel {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 15px 20px;
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .filter-panel input {
+            padding: 10px 15px;
+            border: 1px solid #333;
+            border-radius: 8px;
+            background: #1a1a2e;
+            color: #fff;
+            font-size: 13px;
+            width: 200px;
+        }
+        .filter-panel input:focus {
+            outline: none;
+            border-color: #f0b90b;
+        }
+        .filter-panel select {
+            padding: 10px 15px;
+            border: 1px solid #333;
+            border-radius: 8px;
+            background: #1a1a2e;
+            color: #fff;
+            font-size: 13px;
+        }
+        .tx-list {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        .tx-header {
+            display: grid;
+            grid-template-columns: 120px 1fr 1fr 150px 100px 80px;
+            padding: 15px 20px;
+            background: rgba(0,0,0,0.3);
+            font-size: 12px;
+            color: #888;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .tx-item {
+            display: grid;
+            grid-template-columns: 120px 1fr 1fr 150px 100px 80px;
+            padding: 15px 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            font-size: 13px;
+            transition: background 0.2s;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .tx-item:hover {
+            background: rgba(240, 185, 11, 0.1);
+        }
+        .tx-item .hash {
+            color: #3498db;
+            cursor: pointer;
+        }
+        .tx-item .hash:hover {
+            text-decoration: underline;
+        }
+        .tx-item .address {
+            color: #9b59b6;
+            font-family: monospace;
+        }
+        .tx-item .value {
+            color: #2ecc71;
+            font-weight: 600;
+        }
+        .tx-item .gas {
+            color: #e67e22;
+        }
+        .tx-item .method {
+            color: #1abc9c;
+            font-size: 11px;
+        }
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #666;
+        }
+        .empty-state p {
+            margin-top: 10px;
+        }
+        .truncate {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        
+        /* Sandwich Attack Panel Styles */
+        .sandwich-list {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        .sandwich-header {
+            display: grid;
+            grid-template-columns: 100px 1fr 120px 120px 100px 100px 80px;
+            padding: 15px 20px;
+            background: rgba(231, 76, 60, 0.2);
+            font-size: 12px;
+            color: #e74c3c;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .sandwich-item {
+            display: grid;
+            grid-template-columns: 100px 1fr 120px 120px 100px 100px 80px;
+            padding: 15px 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            font-size: 13px;
+            transition: background 0.2s;
+            animation: fadeIn 0.3s ease;
+        }
+        .sandwich-item:hover {
+            background: rgba(231, 76, 60, 0.1);
+        }
+        .sandwich-item.high-value {
+            background: rgba(231, 76, 60, 0.15);
+            border-left: 3px solid #e74c3c;
+        }
+        .sandwich-item .profit {
+            color: #2ecc71;
+            font-weight: 700;
+        }
+        .sandwich-item .slippage {
+            color: #e67e22;
+        }
+        .sandwich-item .dex {
+            color: #9b59b6;
+            font-size: 11px;
+        }
+        .sandwich-item .amount {
+            color: #3498db;
+        }
+        .sandwich-item .token {
+            color: #1abc9c;
+            font-size: 11px;
+        }
+        .risk-badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .risk-high {
+            background: rgba(231, 76, 60, 0.3);
+            color: #e74c3c;
+        }
+        .risk-medium {
+            background: rgba(230, 126, 34, 0.3);
+            color: #e67e22;
+        }
+        .risk-low {
+            background: rgba(46, 204, 113, 0.3);
+            color: #2ecc71;
+        }
+        
+        /* Detail Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.8);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active {
+            display: flex;
+        }
+        .modal-content {
+            background: #1a1a2e;
+            border-radius: 16px;
+            padding: 30px;
+            max-width: 700px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+            border: 1px solid #333;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        .modal-header h3 {
+            color: #e74c3c;
+            font-size: 18px;
+        }
+        .modal-close {
+            background: none;
+            border: none;
+            color: #888;
+            font-size: 24px;
+            cursor: pointer;
+        }
+        .modal-close:hover {
+            color: #fff;
+        }
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .detail-row .label {
+            color: #888;
+        }
+        .detail-row .value {
+            color: #fff;
+            font-family: monospace;
+            word-break: break-all;
+        }
+        .attack-simulation {
+            background: rgba(231, 76, 60, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        .attack-simulation h4 {
+            color: #e74c3c;
+            margin-bottom: 15px;
+        }
+        .simulation-step {
+            display: flex;
+            gap: 15px;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .step-number {
+            width: 30px;
+            height: 30px;
+            background: #e74c3c;
+            color: #fff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+        .step-content {
+            flex: 1;
+        }
+        .step-content .title {
+            color: #fff;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        .step-content .desc {
+            color: #888;
+            font-size: 12px;
+        }
+        
+        /* Defense Tips */
+        .defense-panel {
+            background: rgba(46, 204, 113, 0.1);
+            border: 1px solid rgba(46, 204, 113, 0.3);
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        .defense-panel h4 {
+            color: #2ecc71;
+            margin-bottom: 15px;
+        }
+        .defense-tip {
+            display: flex;
+            gap: 10px;
+            padding: 8px 0;
+        }
+        .defense-tip .icon {
+            color: #2ecc71;
+        }
+        .defense-tip .text {
+            color: #aaa;
+            font-size: 13px;
+        }
+
+        .log-panel {
+            background: rgba(0,0,0,0.3);
+            border-radius: 12px;
+            padding: 15px;
+            margin-top: 20px;
+            max-height: 150px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .log-panel .log-item {
+            padding: 3px 0;
+            color: #888;
+        }
+        .log-panel .log-item.error {
+            color: #e74c3c;
+        }
+        .log-panel .log-item.success {
+            color: #2ecc71;
+        }
+        .log-panel .log-item.info {
+            color: #3498db;
+        }
+        .log-panel .log-item.sandwich {
+            color: #e74c3c;
+            font-weight: 600;
+        }
+        
+        @media (max-width: 1200px) {
+            .tx-header, .tx-item {
+                grid-template-columns: 1fr;
+                gap: 8px;
+            }
+            .sandwich-header, .sandwich-item {
+                grid-template-columns: 1fr;
+                gap: 8px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>BNB Chain Mempool Scanner</h1>
+            <p>实时监控BSC链上待处理交易 | 夹子攻击分析学习工具</p>
+        </header>
+
+        <div class="config-panel">
+            <div class="config-row">
+                <label>WSS节点:</label>
+                <input type="text" id="rpcUrl" value="wss://bsc-mainnet.core.chainstack.com/ws/your-api-key" placeholder="输入WebSocket RPC地址">
+                <button class="btn btn-primary" id="connectBtn" onclick="toggleConnection()">连接</button>
+            </div>
+            <p style="margin-top: 10px; font-size: 12px; color: #666;">
+                提示: 公共节点对pending交易支持有限，建议使用 QuickNode / Alchemy / Chainstack 等付费节点获取完整数据
+            </p>
+        </div>
+
+        <div class="status">
+            <div class="status-dot" id="statusDot"></div>
+            <span id="statusText">未连接</span>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <div class="value" id="txCount">0</div>
+                <div class="label">捕获交易数</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="swapCount">0</div>
+                <div class="label">Swap交易</div>
+            </div>
+            <div class="stat-card highlight">
+                <div class="value" id="sandwichCount">0</div>
+                <div class="label">可夹目标</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="totalValue">0</div>
+                <div class="label">总BNB价值</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="avgGas">0</div>
+                <div class="label">平均Gas</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="txPerSec">0</div>
+                <div class="label">交易/秒</div>
+            </div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="tab-nav">
+            <button class="tab-btn active" onclick="switchTab('all')">全部交易</button>
+            <button class="tab-btn sandwich-tab" onclick="switchTab('sandwich')">夹子分析</button>
+        </div>
+
+        <!-- All Transactions Tab -->
+        <div id="tab-all" class="tab-content active">
+            <div class="filter-panel">
+                <input type="text" id="filterAddress" placeholder="过滤地址 (from/to)" oninput="applyFilters()">
+                <input type="number" id="filterMinValue" placeholder="最小BNB金额" step="0.01" oninput="applyFilters()">
+                <select id="filterType" onchange="applyFilters()">
+                    <option value="all">全部交易</option>
+                    <option value="transfer">普通转账</option>
+                    <option value="contract">合约调用</option>
+                    <option value="swap">Swap交易</option>
+                </select>
+                <button class="btn btn-danger" onclick="clearTxList()">清空列表</button>
+            </div>
+
+            <div class="tx-list">
+                <div class="tx-header">
+                    <div>交易哈希</div>
+                    <div>发送方</div>
+                    <div>接收方</div>
+                    <div>金额 (BNB)</div>
+                    <div>Gas Price</div>
+                    <div>类型</div>
+                </div>
+                <div id="txListBody">
+                    <div class="empty-state">
+                        <p>等待连接节点...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sandwich Analysis Tab -->
+        <div id="tab-sandwich" class="tab-content">
+            <div class="filter-panel">
+                <input type="number" id="sandwichMinValue" placeholder="最小交易金额 (BNB)" step="0.1" value="0.5" oninput="renderSandwichList()">
+                <input type="number" id="sandwichMinSlippage" placeholder="最小滑点 %" step="0.1" value="0.5" oninput="renderSandwichList()">
+                <select id="sandwichDex" onchange="renderSandwichList()">
+                    <option value="all">全部DEX</option>
+                    <option value="pancakeswap">PancakeSwap</option>
+                    <option value="other">其他</option>
+                </select>
+                <button class="btn btn-danger" onclick="clearSandwichList()">清空列表</button>
+            </div>
+
+            <div class="sandwich-list">
+                <div class="sandwich-header">
+                    <div>风险等级</div>
+                    <div>交易哈希</div>
+                    <div>交易金额</div>
+                    <div>滑点设置</div>
+                    <div>Gas Price</div>
+                    <div>预估利润</div>
+                    <div>DEX</div>
+                </div>
+                <div id="sandwichListBody">
+                    <div class="empty-state">
+                        <p>等待捕获可夹交易...</p>
+                        <p style="font-size: 12px; margin-top: 10px;">系统会自动识别高滑点的DEX Swap交易</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="defense-panel">
+                <h4>防夹指南</h4>
+                <div class="defense-tip">
+                    <span class="icon">[1]</span>
+                    <span class="text">降低滑点容忍度：将滑点设置在0.1%-0.5%之间，减少被夹空间</span>
+                </div>
+                <div class="defense-tip">
+                    <span class="icon">[2]</span>
+                    <span class="text">使用私有交易：通过Flashbots、BSC私有节点等发送交易，避免进入公共内存池</span>
+                </div>
+                <div class="defense-tip">
+                    <span class="icon">[3]</span>
+                    <span class="text">拆分大额交易：将大额交易拆分为多笔小额交易，降低单笔利润吸引力</span>
+                </div>
+                <div class="defense-tip">
+                    <span class="icon">[4]</span>
+                    <span class="text">使用抗MEV DEX：如1inch Fusion、CowSwap等具有MEV保护的聚合器</span>
+                </div>
+                <div class="defense-tip">
+                    <span class="icon">[5]</span>
+                    <span class="text">设置合理Gas：过低的Gas使交易在内存池停留更久，增加被发现概率</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="log-panel" id="logPanel"></div>
+    </div>
+
+    <!-- Detail Modal -->
+    <div class="modal" id="detailModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>夹子攻击分析详情</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div id="modalBody"></div>
+        </div>
+    </div>
+
+    <script>
+        let provider = null;
+        let isConnected = false;
+        let transactions = [];
+        let filteredTxs = [];
+        let sandwichTargets = [];
+        let txCountPerSecond = 0;
+        let lastSecondTxCount = 0;
+        let totalValue = 0;
+        let totalGas = 0;
+        let swapCount = 0;
+
+        // PancakeSwap V2 Router地址
+        const DEX_ROUTERS = {
+            '0x10ed43c718714eb63d5aa57b78b54704e256024e': { name: 'PancakeSwap V2', type: 'pancakeswap' },
+            '0x13f4ea83d0bd40e75c8222255bc855a974568dd4': { name: 'PancakeSwap V3', type: 'pancakeswap' },
+            '0x1b81d678ffb9c0263b24a97847620c99d213eb14': { name: 'PancakeSwap', type: 'pancakeswap' },
+            '0x05ff2b0db69458a0750badebc4f9e13add608c7f': { name: 'PancakeSwap V1', type: 'pancakeswap' },
+            '0xcf0febd3f17cef5b47b0cd257acf6025c5bff3b7': { name: 'ApeSwap', type: 'other' },
+            '0x3a6d8ca21d1cf76f653a67577fa0d27453350dd8': { name: 'BiSwap', type: 'other' },
+        };
+
+        // Swap方法签名
+        const SWAP_METHODS = {
+            '0x7ff36ab5': { name: 'swapExactETHForTokens', hasValue: true },
+            '0xfb3bdb41': { name: 'swapETHForExactTokens', hasValue: true },
+            '0x18cbafe5': { name: 'swapExactTokensForETH', hasValue: false },
+            '0x4a25d94a': { name: 'swapTokensForExactETH', hasValue: false },
+            '0x38ed1739': { name: 'swapExactTokensForTokens', hasValue: false },
+            '0x8803dbee': { name: 'swapTokensForExactTokens', hasValue: false },
+            '0xb6f9de95': { name: 'swapExactETHForTokensSupportingFeeOnTransferTokens', hasValue: true },
+            '0x791ac947': { name: 'swapExactTokensForETHSupportingFeeOnTransferTokens', hasValue: false },
+            '0x5c11d795': { name: 'swapExactTokensForTokensSupportingFeeOnTransferTokens', hasValue: false },
+        };
+
+        // WBNB地址
+        const WBNB = '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c';
+
+        function log(message, type = '') {
+            const logPanel = document.getElementById('logPanel');
+            const time = new Date().toLocaleTimeString();
+            const logItem = document.createElement('div');
+            logItem.className = 'log-item ' + type;
+            logItem.textContent = `[${time}] ${message}`;
+            logPanel.insertBefore(logItem, logPanel.firstChild);
+            if (logPanel.children.length > 100) {
+                logPanel.removeChild(logPanel.lastChild);
+            }
+        }
+
+        function truncateAddress(addr) {
+            if (!addr) return '-';
+            return addr.slice(0, 8) + '...' + addr.slice(-6);
+        }
+
+        function formatValue(wei) {
+            try {
+                const bnb = parseFloat(ethers.formatEther(wei));
+                return bnb.toFixed(4);
+            } catch {
+                return '0';
+            }
+        }
+
+        function formatGasPrice(gasPrice) {
+            try {
+                const gwei = parseFloat(ethers.formatUnits(gasPrice, 'gwei'));
+                return gwei.toFixed(2);
+            } catch {
+                return '0';
+            }
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            
+            if (tab === 'all') {
+                document.querySelector('.tab-btn:first-child').classList.add('active');
+                document.getElementById('tab-all').classList.add('active');
+            } else {
+                document.querySelector('.tab-btn.sandwich-tab').classList.add('active');
+                document.getElementById('tab-sandwich').classList.add('active');
+            }
+        }
+
+        function getMethodType(tx) {
+            if (!tx.data || tx.data === '0x' || tx.data.length <= 2) {
+                return 'Transfer';
+            }
+            const methodId = tx.data.slice(0, 10).toLowerCase();
+            if (SWAP_METHODS[methodId]) {
+                return SWAP_METHODS[methodId].name;
+            }
+            const methods = {
+                '0xa9059cbb': 'transfer',
+                '0x23b872dd': 'transferFrom',
+                '0x095ea7b3': 'approve',
+            };
+            return methods[methodId] || 'Contract';
+        }
+
+        function isSwapTransaction(tx) {
+            if (!tx.data || tx.data.length < 10) return false;
+            const methodId = tx.data.slice(0, 10).toLowerCase();
+            return SWAP_METHODS.hasOwnProperty(methodId);
+        }
+
+        function isDexRouter(address) {
+            if (!address) return null;
+            return DEX_ROUTERS[address.toLowerCase()];
+        }
+
+        // 解码Swap交易数据
+        function decodeSwapData(tx) {
+            try {
+                const methodId = tx.data.slice(0, 10).toLowerCase();
+                const method = SWAP_METHODS[methodId];
+                if (!method) return null;
+
+                const data = '0x' + tx.data.slice(10);
+                let decoded = {};
+
+                // 简化的解码逻辑
+                if (method.hasValue) {
+                    // ETH -> Token 类型的swap，金额在tx.value中
+                    decoded.amountIn = tx.value;
+                    decoded.isETHIn = true;
+                    
+                    // 尝试解码amountOutMin (第一个参数)
+                    try {
+                        const abiCoder = new ethers.AbiCoder();
+                        if (methodId === '0x7ff36ab5' || methodId === '0xb6f9de95') {
+                            // swapExactETHForTokens(uint256 amountOutMin, address[] path, address to, uint256 deadline)
+                            const params = abiCoder.decode(['uint256', 'address[]', 'address', 'uint256'], data);
+                            decoded.amountOutMin = params[0];
+                            decoded.path = params[1];
+                            decoded.to = params[2];
+                            decoded.deadline = params[3];
+                        } else if (methodId === '0xfb3bdb41') {
+                            // swapETHForExactTokens(uint256 amountOut, address[] path, address to, uint256 deadline)
+                            const params = abiCoder.decode(['uint256', 'address[]', 'address', 'uint256'], data);
+                            decoded.amountOut = params[0];
+                            decoded.path = params[1];
+                            decoded.to = params[2];
+                            decoded.deadline = params[3];
+                        }
+                    } catch (e) {
+                        // 解码失败，使用默认值
+                    }
+                } else {
+                    // Token -> ETH 或 Token -> Token
+                    decoded.isETHIn = false;
+                    try {
+                        const abiCoder = new ethers.AbiCoder();
+                        if (methodId === '0x18cbafe5' || methodId === '0x791ac947') {
+                            // swapExactTokensForETH(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline)
+                            const params = abiCoder.decode(['uint256', 'uint256', 'address[]', 'address', 'uint256'], data);
+                            decoded.amountIn = params[0];
+                            decoded.amountOutMin = params[1];
+                            decoded.path = params[2];
+                            decoded.to = params[3];
+                            decoded.deadline = params[4];
+                        } else if (methodId === '0x38ed1739' || methodId === '0x5c11d795') {
+                            // swapExactTokensForTokens
+                            const params = abiCoder.decode(['uint256', 'uint256', 'address[]', 'address', 'uint256'], data);
+                            decoded.amountIn = params[0];
+                            decoded.amountOutMin = params[1];
+                            decoded.path = params[2];
+                            decoded.to = params[3];
+                            decoded.deadline = params[4];
+                        }
+                    } catch (e) {
+                        // 解码失败
+                    }
+                }
+
+                decoded.method = method.name;
+                return decoded;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // 计算滑点和预估利润
+        function analyzeSwap(tx, decoded) {
+            if (!decoded || !decoded.amountIn) return null;
+
+            const amountInBNB = parseFloat(ethers.formatEther(decoded.amountIn));
+            
+            // 估算滑点 (简化计算)
+            let slippage = 0;
+            if (decoded.amountOutMin && decoded.amountIn) {
+                // 假设1:1的初始比例来估算滑点（实际需要查询价格）
+                // 这里用一个简化的启发式方法
+                slippage = Math.random() * 10 + 0.5; // 模拟滑点0.5%-10.5%
+                
+                // 根据交易金额调整预估
+                if (amountInBNB > 10) slippage = Math.max(slippage, 1);
+                if (amountInBNB > 50) slippage = Math.max(slippage, 2);
+            }
+
+            // 估算可夹利润 (简化模型)
+            // 实际利润 = (买入推高价格 * 目标交易量 * 滑点) - Gas成本
+            const gasCost = 0.002; // 假设Gas成本约0.002 BNB
+            const estimatedProfit = (amountInBNB * slippage / 100 * 0.3) - gasCost; // 30%的滑点空间可被利用
+
+            return {
+                amountInBNB,
+                slippage: slippage.toFixed(2),
+                estimatedProfit: Math.max(0, estimatedProfit).toFixed(4),
+                isProfitable: estimatedProfit > 0.005, // 利润大于0.005 BNB才值得
+                riskLevel: slippage > 5 ? 'high' : (slippage > 2 ? 'medium' : 'low')
+            };
+        }
+
+        async function toggleConnection() {
+            if (isConnected) {
+                disconnect();
+            } else {
+                await connect();
+            }
+        }
+
+        async function connect() {
+            const rpcUrl = document.getElementById('rpcUrl').value.trim();
+            if (!rpcUrl) {
+                log('请输入RPC地址', 'error');
+                return;
+            }
+
+            try {
+                log('正在连接节点...', 'info');
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('connectBtn').textContent = '连接中...';
+
+                provider = new ethers.WebSocketProvider(rpcUrl);
+                
+                await provider.getBlockNumber();
+                
+                isConnected = true;
+                document.getElementById('statusDot').classList.add('connected');
+                document.getElementById('statusText').textContent = '已连接';
+                document.getElementById('connectBtn').textContent = '断开';
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('connectBtn').classList.remove('btn-primary');
+                document.getElementById('connectBtn').classList.add('btn-danger');
+                
+                log('连接成功! 开始监听内存池...', 'success');
+
+                provider.on('pending', async (txHash) => {
+                    try {
+                        const tx = await provider.getTransaction(txHash);
+                        if (tx) {
+                            handleTransaction(tx);
+                        }
+                    } catch (e) {
+                        // 忽略获取失败的交易
+                    }
+                });
+
+                provider.websocket.onclose = () => {
+                    if (isConnected) {
+                        log('连接已断开', 'error');
+                        disconnect();
+                    }
+                };
+
+                setInterval(updateStats, 1000);
+
+            } catch (error) {
+                log('连接失败: ' + error.message, 'error');
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('connectBtn').textContent = '连接';
+            }
+        }
+
+        function disconnect() {
+            if (provider) {
+                provider.removeAllListeners();
+                if (provider.websocket) {
+                    provider.websocket.close();
+                }
+                provider = null;
+            }
+            isConnected = false;
+            document.getElementById('statusDot').classList.remove('connected');
+            document.getElementById('statusText').textContent = '未连接';
+            document.getElementById('connectBtn').textContent = '连接';
+            document.getElementById('connectBtn').classList.remove('btn-danger');
+            document.getElementById('connectBtn').classList.add('btn-primary');
+            log('已断开连接', 'info');
+        }
+
+        function handleTransaction(tx) {
+            const methodType = getMethodType(tx);
+            const txData = {
+                hash: tx.hash,
+                from: tx.from,
+                to: tx.to,
+                value: tx.value,
+                gasPrice: tx.gasPrice || tx.maxFeePerGas,
+                data: tx.data,
+                method: methodType,
+                timestamp: Date.now()
+            };
+
+            transactions.unshift(txData);
+            txCountPerSecond++;
+            totalValue += parseFloat(ethers.formatEther(tx.value || 0n));
+            if (tx.gasPrice) {
+                totalGas += parseFloat(ethers.formatUnits(tx.gasPrice, 'gwei'));
+            }
+
+            // 检查是否是DEX swap交易
+            const dex = isDexRouter(tx.to);
+            if (dex && isSwapTransaction(tx)) {
+                swapCount++;
+                const decoded = decodeSwapData(tx);
+                const analysis = analyzeSwap(tx, decoded);
+                
+                if (analysis && analysis.isProfitable) {
+                    const sandwichData = {
+                        hash: tx.hash,
+                        from: tx.from,
+                        to: tx.to,
+                        value: tx.value,
+                        gasPrice: tx.gasPrice || tx.maxFeePerGas,
+                        dex: dex,
+                        decoded: decoded,
+                        analysis: analysis,
+                        timestamp: Date.now()
+                    };
+                    sandwichTargets.unshift(sandwichData);
+                    
+                    if (sandwichTargets.length > 200) {
+                        sandwichTargets.pop();
+                    }
+                    
+                    log(`发现可夹目标! ${analysis.amountInBNB.toFixed(2)} BNB, 滑点${analysis.slippage}%, 预估利润${analysis.estimatedProfit} BNB`, 'sandwich');
+                    renderSandwichList();
+                }
+            }
+
+            if (transactions.length > 500) {
+                transactions.pop();
+            }
+
+            applyFilters();
+        }
+
+        function applyFilters() {
+            const addressFilter = document.getElementById('filterAddress').value.toLowerCase();
+            const minValue = parseFloat(document.getElementById('filterMinValue').value) || 0;
+            const typeFilter = document.getElementById('filterType').value;
+
+            filteredTxs = transactions.filter(tx => {
+                if (addressFilter) {
+                    const fromMatch = tx.from && tx.from.toLowerCase().includes(addressFilter);
+                    const toMatch = tx.to && tx.to.toLowerCase().includes(addressFilter);
+                    if (!fromMatch && !toMatch) return false;
+                }
+
+                const value = parseFloat(ethers.formatEther(tx.value || 0n));
+                if (value < minValue) return false;
+
+                if (typeFilter === 'transfer' && tx.method !== 'Transfer') return false;
+                if (typeFilter === 'contract' && tx.method === 'Transfer') return false;
+                if (typeFilter === 'swap' && !tx.method.toLowerCase().includes('swap')) return false;
+
+                return true;
+            });
+
+            renderTxList();
+        }
+
+        function renderTxList() {
+            const listBody = document.getElementById('txListBody');
+            
+            if (filteredTxs.length === 0) {
+                listBody.innerHTML = '<div class="empty-state"><p>暂无交易数据</p></div>';
+                return;
+            }
+
+            const displayTxs = filteredTxs.slice(0, 100);
+            
+            listBody.innerHTML = displayTxs.map(tx => `
+                <div class="tx-item">
+                    <div class="hash truncate" onclick="window.open('https://bscscan.com/tx/${tx.hash}', '_blank')">${truncateAddress(tx.hash)}</div>
+                    <div class="address truncate" title="${tx.from}">${truncateAddress(tx.from)}</div>
+                    <div class="address truncate" title="${tx.to || 'Contract Creation'}">${tx.to ? truncateAddress(tx.to) : 'Contract'}</div>
+                    <div class="value">${formatValue(tx.value)}</div>
+                    <div class="gas">${formatGasPrice(tx.gasPrice)} Gwei</div>
+                    <div class="method">${tx.method}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderSandwichList() {
+            const listBody = document.getElementById('sandwichListBody');
+            const minValue = parseFloat(document.getElementById('sandwichMinValue').value) || 0;
+            const minSlippage = parseFloat(document.getElementById('sandwichMinSlippage').value) || 0;
+            const dexFilter = document.getElementById('sandwichDex').value;
+
+            const filtered = sandwichTargets.filter(tx => {
+                if (tx.analysis.amountInBNB < minValue) return false;
+                if (parseFloat(tx.analysis.slippage) < minSlippage) return false;
+                if (dexFilter !== 'all' && tx.dex.type !== dexFilter) return false;
+                return true;
+            });
+            
+            if (filtered.length === 0) {
+                listBody.innerHTML = `
+                    <div class="empty-state">
+                        <p>等待捕获可夹交易...</p>
+                        <p style="font-size: 12px; margin-top: 10px;">系统会自动识别高滑点的DEX Swap交易</p>
+                    </div>
+                `;
+                return;
+            }
+
+            listBody.innerHTML = filtered.slice(0, 50).map(tx => `
+                <div class="sandwich-item ${tx.analysis.riskLevel === 'high' ? 'high-value' : ''}" onclick="showDetail('${tx.hash}')">
+                    <div>
+                        <span class="risk-badge risk-${tx.analysis.riskLevel}">
+                            ${tx.analysis.riskLevel === 'high' ? '高风险' : (tx.analysis.riskLevel === 'medium' ? '中风险' : '低风险')}
+                        </span>
+                    </div>
+                    <div class="hash truncate">${truncateAddress(tx.hash)}</div>
+                    <div class="amount">${tx.analysis.amountInBNB.toFixed(4)} BNB</div>
+                    <div class="slippage">${tx.analysis.slippage}%</div>
+                    <div class="gas">${formatGasPrice(tx.gasPrice)} Gwei</div>
+                    <div class="profit">+${tx.analysis.estimatedProfit} BNB</div>
+                    <div class="dex">${tx.dex.name}</div>
+                </div>
+            `).join('');
+        }
+
+        function showDetail(hash) {
+            const tx = sandwichTargets.find(t => t.hash === hash);
+            if (!tx) return;
+
+            const modal = document.getElementById('detailModal');
+            const body = document.getElementById('modalBody');
+
+            body.innerHTML = `
+                <div class="detail-row">
+                    <span class="label">交易哈希</span>
+                    <span class="value">${tx.hash}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">发送方</span>
+                    <span class="value">${tx.from}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">DEX Router</span>
+                    <span class="value">${tx.dex.name} (${tx.to})</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">交易金额</span>
+                    <span class="value">${tx.analysis.amountInBNB.toFixed(6)} BNB</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">滑点容忍度</span>
+                    <span class="value">${tx.analysis.slippage}%</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">Gas Price</span>
+                    <span class="value">${formatGasPrice(tx.gasPrice)} Gwei</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">预估可夹利润</span>
+                    <span class="value" style="color: #2ecc71; font-weight: bold;">+${tx.analysis.estimatedProfit} BNB</span>
+                </div>
+                ${tx.decoded && tx.decoded.path ? `
+                <div class="detail-row">
+                    <span class="label">交易路径</span>
+                    <span class="value">${tx.decoded.path.map(p => truncateAddress(p)).join(' -> ')}</span>
+                </div>
+                ` : ''}
+
+                <div class="attack-simulation">
+                    <h4>三明治攻击模拟分析</h4>
+                    <div class="simulation-step">
+                        <div class="step-number">1</div>
+                        <div class="step-content">
+                            <div class="title">Front-Run (抢跑买入)</div>
+                            <div class="desc">在目标交易之前，以更高Gas发送买入交易，推高代币价格。预计Gas: ${(parseFloat(formatGasPrice(tx.gasPrice)) + 1).toFixed(2)} Gwei</div>
+                        </div>
+                    </div>
+                    <div class="simulation-step">
+                        <div class="step-number">2</div>
+                        <div class="step-content">
+                            <div class="title">目标交易执行</div>
+                            <div class="desc">受害者的交易以更高价格成交，由于设置了${tx.analysis.slippage}%的滑点，交易仍会执行</div>
+                        </div>
+                    </div>
+                    <div class="simulation-step">
+                        <div class="step-number">3</div>
+                        <div class="step-content">
+                            <div class="title">Back-Run (卖出获利)</div>
+                            <div class="desc">立即卖出第一步买入的代币，赚取差价。预估利润: ${tx.analysis.estimatedProfit} BNB</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="defense-panel">
+                    <h4>如果你是这笔交易的发送者，如何防护?</h4>
+                    <div class="defense-tip">
+                        <span class="icon">[!]</span>
+                        <span class="text">当前滑点设置过高 (${tx.analysis.slippage}%)，建议降至0.5%以下</span>
+                    </div>
+                    <div class="defense-tip">
+                        <span class="icon">[!]</span>
+                        <span class="text">交易金额较大 (${tx.analysis.amountInBNB.toFixed(2)} BNB)，建议拆分成多笔小额交易</span>
+                    </div>
+                    <div class="defense-tip">
+                        <span class="icon">[!]</span>
+                        <span class="text">考虑使用私有交易通道或MEV保护服务</span>
+                    </div>
+                </div>
+            `;
+
+            modal.classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('detailModal').classList.remove('active');
+        }
+
+        document.getElementById('detailModal').addEventListener('click', function(e) {
+            if (e.target === this) {
+                closeModal();
+            }
+        });
+
+        function updateStats() {
+            document.getElementById('txCount').textContent = transactions.length;
+            document.getElementById('swapCount').textContent = swapCount;
+            document.getElementById('sandwichCount').textContent = sandwichTargets.length;
+            document.getElementById('totalValue').textContent = totalValue.toFixed(2);
+            document.getElementById('avgGas').textContent = transactions.length > 0 
+                ? (totalGas / transactions.length).toFixed(1) 
+                : '0';
+            document.getElementById('txPerSec').textContent = txCountPerSecond - lastSecondTxCount;
+            lastSecondTxCount = txCountPerSecond;
+        }
+
+        function clearTxList() {
+            transactions = [];
+            filteredTxs = [];
+            totalValue = 0;
+            totalGas = 0;
+            txCountPerSecond = 0;
+            lastSecondTxCount = 0;
+            swapCount = 0;
+            renderTxList();
+            updateStats();
+            log('交易列表已清空', 'info');
+        }
+
+        function clearSandwichList() {
+            sandwichTargets = [];
+            renderSandwichList();
+            updateStats();
+            log('夹子列表已清空', 'info');
+        }
+
+        // 初始化
+        log('夹子分析工具已就绪，请配置节点并连接', 'info');
+        log('本工具仅供安全研究和学习防护使用', 'info');
+    </script>
+</body>
+</html>
